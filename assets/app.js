@@ -39,8 +39,9 @@
   const nf4 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
   const dfDay = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: '2-digit', month: 'short' });
-  const dfFull = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-  const dfShort = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  // hourCycle: 'h23' بدلاً من hour12:false لتجنب طباعة منتصف الليل كـ 24:00 في بعض المتصفحات
+  const dfFull = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const dfShort = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
   function fmtInt(n) { return nfInt.format(Math.round(n || 0)); }
 
@@ -229,6 +230,7 @@
   }
 
   function renderChart() {
+    hideTip(); // لا تترك تلميحاً بأرقام قديمة بعد تغيير الفلاتر
     const svg = el.chart;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
@@ -332,9 +334,13 @@
     buckets.forEach(function (b, i) {
       const zone = svgEl('rect', {
         x: padL + i * slot, y: padT, width: slot, height: plotH,
-        class: 'hover-zone', 'data-index': String(i)
+        class: 'hover-zone', 'data-index': String(i), tabindex: '0',
+        'aria-label': dfDay.format(b.date) + ': ' + fmtInt(b.total) + ' توكن في ' + fmtInt(b.requests) + ' طلب'
       });
-      zone.addEventListener('mouseenter', function () { showTip(i, b, y, slot, padL, W); });
+      // pointerenter يعمل بالماوس واللمس، وfocus يجعل الرسم قابلاً للاستخدام بلوحة المفاتيح
+      zone.addEventListener('pointerenter', function () { showTip(i, b, y, slot, padL, W); });
+      zone.addEventListener('focus', function () { showTip(i, b, y, slot, padL, W); });
+      zone.addEventListener('blur', hideTip);
       svg.appendChild(zone);
     });
   }
@@ -361,7 +367,11 @@
     const cx = svgRect.left - wrapRect.left + (padL + i * slot + slot / 2) * scale;
     const cy = svgRect.top - wrapRect.top + y(bucket.total) * scale - tip.offsetHeight - 12;
 
-    tip.style.left = cx + 'px';
+    // إبقاء التلميح داخل حدود الحاوية حتى لا يسبب تمريراً أفقياً على الشاشات الصغيرة
+    const half = tip.offsetWidth / 2;
+    const clampedX = Math.min(Math.max(cx, half), Math.max(half, wrapRect.width - half));
+
+    tip.style.left = clampedX + 'px';
     tip.style.top = Math.max(4, cy) + 'px';
   }
 
@@ -459,15 +469,38 @@
     lastFocused = document.activeElement;
     el.modalRoot.hidden = false;
     document.body.classList.add('no-scroll');
+    el.modalBody.scrollTop = 0;
     el.modalClose.focus();
+    // عزل التطبيق عن قارئات الشاشة ولوحة المفاتيح أثناء فتح النافذة
+    el.app.setAttribute('aria-hidden', 'true');
+    el.app.inert = true;
   }
 
   function closeModal() {
     if (el.modalRoot.hidden) return;
     el.modalRoot.hidden = true;
     document.body.classList.remove('no-scroll');
+    el.app.removeAttribute('aria-hidden');
+    el.app.inert = false;
     if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
     lastFocused = null;
+  }
+
+  /** حصر التركيز داخل النافذة المنبثقة (Tab / Shift+Tab) */
+  function trapFocus(ev) {
+    const selector = 'button:not([hidden]):not([disabled]), [href], input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const nodes = Array.prototype.slice.call(el.modalRoot.querySelectorAll(selector))
+      .filter(function (n) { return n.offsetParent !== null || n === document.activeElement; });
+    if (!nodes.length) return;
+
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    const active = document.activeElement;
+
+    if (!el.modalRoot.contains(active)) { ev.preventDefault(); first.focus(); return; }
+    if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
   }
 
   /** صف تفاصيل داخل النافذة. mono=true لجعل القيمة بخط أحادي المسافة */
@@ -562,6 +595,17 @@
     t('التكلفة موجبة لكل عملية ناجحة', function () {
       RECORDS.filter(function (r) { return r.status === 'ok'; }).forEach(function (r) {
         assert(r.cost > 0, 'تكلفة غير موجبة في ' + r.id);
+      });
+    });
+
+    t('التكلفة محسوبة وفق أسعار النموذج لكل مليون توكن', function () {
+      RECORDS.forEach(function (r) {
+        const m = MODEL_BY_ID[r.model];
+        assert(!!m, 'نموذج مجهول: ' + r.model);
+        const expected = (r.inputTokens * m.inputPrice +
+                          r.outputTokens * m.outputPrice +
+                          r.cacheReadTokens * m.cachePrice) / 1e6;
+        assert(Math.abs(expected - r.cost) < 1e-9, 'تكلفة خاطئة في ' + r.id);
       });
     });
 
@@ -705,24 +749,40 @@
     toast('تم إعادة تعيين الفلاتر');
   }
 
-  function toggleSidebar() {
-    const mobile = window.innerWidth <= 900;
-    if (mobile) {
-      const open = el.sidebar.classList.toggle('open');
+  function isMobile() { return window.innerWidth <= 900; }
+
+  /** مزامنة حالة القائمة الجانبية مع حجم الشاشة (aria-expanded / الخلفية / inert) */
+  function syncSidebarState() {
+    if (isMobile()) {
+      const open = el.sidebar.classList.contains('open');
       el.backdrop.hidden = !open;
+      el.sidebar.inert = !open;
       el.sidebarToggle.setAttribute('aria-expanded', String(open));
+      el.sidebarToggle.setAttribute('aria-label', open ? 'إغلاق القائمة الجانبية' : 'فتح القائمة الجانبية');
+    } else {
+      el.sidebar.classList.remove('open');
+      el.backdrop.hidden = true;
+      el.sidebar.inert = false;
+      const collapsed = el.app.classList.contains('collapsed');
+      el.sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+      el.sidebarToggle.setAttribute('aria-label', collapsed ? 'فتح القائمة الجانبية' : 'طيّ القائمة الجانبية');
+    }
+  }
+
+  function toggleSidebar() {
+    if (isMobile()) {
+      el.sidebar.classList.toggle('open');
     } else {
       const collapsed = el.app.classList.toggle('collapsed');
-      el.sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
       try { localStorage.setItem('aiud:collapsed', collapsed ? '1' : '0'); } catch (e) { /* تجاهل */ }
       setTimeout(hideTip, 240);
     }
+    syncSidebarState();
   }
 
   function closeMobileSidebar() {
     el.sidebar.classList.remove('open');
-    el.backdrop.hidden = true;
-    el.sidebarToggle.setAttribute('aria-expanded', 'false');
+    syncSidebarState();
   }
 
   /* ================= التهيئة ================= */
@@ -786,11 +846,15 @@
     document.querySelectorAll('.nav-item').forEach(function (link) {
       link.addEventListener('click', function (ev) {
         ev.preventDefault();
-        document.querySelectorAll('.nav-item').forEach(function (l) { l.classList.remove('is-active'); });
+        document.querySelectorAll('.nav-item').forEach(function (l) {
+          l.classList.remove('is-active');
+          l.removeAttribute('aria-current');
+        });
         link.classList.add('is-active');
+        link.setAttribute('aria-current', 'true');
         const target = document.getElementById(link.dataset.target);
         if (target) target.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
-        if (window.innerWidth <= 900) closeMobileSidebar();
+        if (isMobile()) closeMobileSidebar();
       });
     });
 
@@ -877,16 +941,20 @@
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
         if (!el.modalRoot.hidden) closeModal();
-        else if (window.innerWidth <= 900) closeMobileSidebar();
+        else if (isMobile()) closeMobileSidebar();
+        return;
       }
+      if (ev.key === 'Tab' && !el.modalRoot.hidden) trapFocus(ev);
     });
 
-    // إغلاق الدرج عند العودة لوضع سطح المكتب
+    // إغلاق الدرج عند العودة لوضع سطح المكتب + إعادة مزامنة حالة القائمة
     window.addEventListener('resize', function () {
-      if (window.innerWidth > 900) closeMobileSidebar();
+      if (!isMobile()) el.sidebar.classList.remove('open');
+      syncSidebarState();
     });
 
     // أول رسم
+    syncSidebarState();
     render();
 
     // واجهة برمجية للتشخيص اليدوي من الـ console

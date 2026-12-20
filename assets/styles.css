@@ -275,7 +275,8 @@ svg:not(.chart){
 .chart .grid-line{stroke:rgba(255,255,255,.07);stroke-width:1}
 .chart .axis-text{fill:var(--muted);font-size:11px;font-family:inherit}
 .chart .empty-text{fill:var(--muted);font-size:13px;font-family:inherit}
-.chart .hover-zone{fill:transparent;cursor:crosshair}
+.chart .hover-zone{fill:transparent;cursor:crosshair;outline:none}
+.chart .hover-zone:focus-visible{fill:rgba(139,124,255,.10);stroke:rgba(139,124,255,.55);stroke-width:1}
 
 .chart-tip{
   position:absolute;z-index:5;pointer-events:none;

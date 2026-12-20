@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="description" content="لوحة متابعة استهلاك الذكاء الاصطناعي — بيانات تجريبية">
 <title>AI Usage Dashboard — لوحة استهلاك الذكاء الاصطناعي</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238b7cff'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='14' font-weight='700' text-anchor='middle' fill='%230a0b12'%3EAI%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
@@ -23,7 +24,7 @@
     </div>
 
     <nav class="nav">
-      <a class="nav-item is-active" href="#section-overview" data-target="section-overview">
+      <a class="nav-item is-active" href="#section-overview" data-target="section-overview" aria-current="true">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 14l4-5 3 3 4-6"/></svg>
         <span>نظرة عامة</span>
       </a>
@@ -60,7 +61,7 @@
       </div>
       <span class="demo-badge" title="جميع الأرقام في هذه الصفحة مولّدة عشوائياً">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-        بيانات تجريبية
+        <span class="demo-badge-text">بيانات تجريبية</span>
       </span>
     </header>
 
@@ -145,8 +146,8 @@
         </header>
 
         <div class="chart-wrap" id="chartWrap">
-          <svg class="chart" id="chart" viewBox="0 0 720 280" role="img"
-               aria-label="رسم بياني لاستهلاك التوكنز خلال آخر سبعة أيام"></svg>
+          <svg class="chart" id="chart" viewBox="0 0 720 280" role="group"
+               aria-label="رسم بياني لاستهلاك التوكنز خلال آخر سبعة أيام — تنقّل بـ Tab بين الأيام لعرض التفاصيل"></svg>
           <div class="chart-tip" id="chartTip" hidden></div>
         </div>
 
